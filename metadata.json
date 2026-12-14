@@ -1,0 +1,6 @@
+{
+  "name": "Renalink",
+  "description": "Minimalist Tech Android media link analyzer, metadata previewer, and download manager supporting TikTok, YouTube, Instagram, X, and Terabox.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

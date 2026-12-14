@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Renalink</string>
+    <string name="notification_channel_downloads">Renalink Downloads</string>
+    <string name="notification_channel_downloads_desc">Progress and completion alerts for media downloads</string>
+</resources>
