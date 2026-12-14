@@ -7,6 +7,7 @@ import com.example.domain.model.MediaType
 import com.example.domain.model.Platform
 import com.example.platform.HtmlMetadataParser
 import com.example.platform.PlatformAnalyzer
+import com.example.platform.RedirectResolver
 import com.example.platform.direct.DirectMediaAnalyzer
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,14 @@ class TwitterAnalyzer(
             }
 
             runCatching {
-                val encoded = URLEncoder.encode(normalizedUrl, "UTF-8")
+                val resolvedUrl = if (normalizedUrl.contains("t.co/", ignoreCase = true)) {
+                    RedirectResolver.resolveCanonicalUrl(okHttpClient, normalizedUrl)
+                } else {
+                    normalizedUrl
+                }
+                val cleanUrl = RedirectResolver.stripTrackingParams(resolvedUrl)
+
+                val encoded = URLEncoder.encode(cleanUrl, "UTF-8")
                 val oEmbedUrl = "https://publish.twitter.com/oembed?url=$encoded"
                 val request = Request.Builder().url(oEmbedUrl).get().build()
 
@@ -43,7 +51,7 @@ class TwitterAnalyzer(
                 }.getOrNull()
 
                 val pageReq = Request.Builder()
-                    .url(normalizedUrl)
+                    .url(cleanUrl)
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
                     .get()
                     .build()
@@ -54,10 +62,6 @@ class TwitterAnalyzer(
                         else HtmlMetadataParser.parseOpenGraph(resp.body?.string().orEmpty().take(200_000))
                     }
                 }.getOrNull()
-
-                if (oEmbed == null && og == null) {
-                    throw IllegalStateException("Tidak dapat mengambil metadata publik dari tautan X ini")
-                }
 
                 val plainCaption = oEmbed?.html?.let { rawHtml ->
                     val pMatch = Regex("""<p[^>]*>(.*?)</p>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -98,7 +102,7 @@ class TwitterAnalyzer(
 
                 MediaPreview(
                     sourceUrl = normalizedUrl,
-                    normalizedUrl = normalizedUrl,
+                    normalizedUrl = cleanUrl,
                     platform = Platform.X_TWITTER,
                     title = plainCaption?.lines()?.firstOrNull()?.take(80) ?: og?.title ?: "Post on X",
                     creator = oEmbed?.authorName ?: og?.siteName,
@@ -109,9 +113,9 @@ class TwitterAnalyzer(
                     statusNotice = if (options.isNotEmpty()) {
                         "Media publik dari metadata halaman tersedia untuk diunduh."
                     } else {
-                        "X membatasi akses stream media langsung tanpa API resmi berbayar. Anda tetap dapat menyalin teks postingan atau membuka di aplikasi resmi X."
+                        "X Official oEmbed hanya menyediakan teks postingan & nama kreator tanpa akses stream video/MP3. Gunakan Salin Deskripsi atau Buka di X."
                     },
-                    openInAppUrl = normalizedUrl,
+                    openInAppUrl = cleanUrl,
                     apiSourceLabel = "X Official oEmbed"
                 )
             }

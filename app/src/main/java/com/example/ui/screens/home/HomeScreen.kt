@@ -561,8 +561,9 @@ private fun MediaPreviewCard(
                 }
             }
 
-            // Description / Caption + Copy Description Button
-            preview.description?.takeIf { it.isNotBlank() }?.let { desc ->
+            // Description / Caption + Copy Description Button (falls back to title if caption is unavailable)
+            val copyableText = preview.description?.takeIf { it.isNotBlank() } ?: preview.title.takeIf { it.isNotBlank() }
+            if (!copyableText.isNullOrBlank()) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -575,14 +576,14 @@ private fun MediaPreviewCard(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = desc,
+                            text = copyableText,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 6,
                             overflow = TextOverflow.Ellipsis
                         )
                         OutlinedButton(
-                            onClick = { onCopyDescription(desc) },
+                            onClick = { onCopyDescription(copyableText) },
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("copy_description_button")
@@ -599,7 +600,23 @@ private fun MediaPreviewCard(
                 }
             }
 
-            // Download Format Options (only when legally/technically available)
+            // Honest Platform Capability Summary (Video / Audio / Photo / Description)
+            val hasVideo = preview.availableOptions.any { it.mediaType == MediaType.VIDEO }
+            val hasAudio = preview.availableOptions.any { it.mediaType == MediaType.AUDIO }
+            val hasPhoto = preview.availableOptions.any { it.mediaType == MediaType.PHOTO }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CapabilityStatusTag("Video", hasVideo)
+                CapabilityStatusTag("MP3 / Audio", hasAudio)
+                CapabilityStatusTag("Foto / Cover", hasPhoto)
+                CapabilityStatusTag("Deskripsi", !copyableText.isNullOrBlank())
+            }
+
+            // Download Format Options (only when genuinely downloadable)
             if (preview.isDownloadable && preview.availableOptions.isNotEmpty()) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
@@ -699,6 +716,27 @@ private fun MediaPreviewCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CapabilityStatusTag(label: String, supported: Boolean) {
+    val tint = if (supported) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = tint.copy(alpha = if (supported) 0.12f else 0.06f),
+        border = BorderStroke(1.dp, tint.copy(alpha = if (supported) 0.35f else 0.2f))
+    ) {
+        Text(
+            text = if (supported) "$label: Tersedia" else "$label: Terbatas",
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
     }
 }
 

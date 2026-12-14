@@ -74,4 +74,18 @@ class ExampleUnitTest {
             parsed.videos
         )
     }
+
+    @Test
+    fun redirectResolver_stripsTrackingParamsPreservingRequiredOnes() {
+        val cleaned = com.example.platform.RedirectResolver.stripTrackingParams(
+            "https://www.tiktok.com/@creator/video/123456?_t=8abc&_r=1&is_from_webapp=1"
+        )
+        assertEquals("https://www.tiktok.com/@creator/video/123456", cleaned)
+
+        val ytKept = com.example.platform.RedirectResolver.stripTrackingParams(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=tracking123",
+            keepParams = setOf("v")
+        )
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", ytKept)
+    }
 }

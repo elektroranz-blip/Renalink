@@ -7,6 +7,7 @@ import com.example.domain.model.MediaType
 import com.example.domain.model.Platform
 import com.example.platform.HtmlMetadataParser
 import com.example.platform.PlatformAnalyzer
+import com.example.platform.RedirectResolver
 import com.example.platform.direct.DirectMediaAnalyzer
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
@@ -31,11 +32,22 @@ class TikTokAnalyzer(
             }
 
             runCatching {
-                val encodedUrl = URLEncoder.encode(normalizedUrl, "UTF-8")
+                // Resolve vt.tiktok.com / vm.tiktok.com short links to canonical tiktok.com URL
+                val resolvedUrl = if (normalizedUrl.contains("vt.tiktok.com", ignoreCase = true) ||
+                    normalizedUrl.contains("vm.tiktok.com", ignoreCase = true)
+                ) {
+                    RedirectResolver.resolveCanonicalUrl(okHttpClient, normalizedUrl)
+                } else {
+                    normalizedUrl
+                }
+                val cleanCanonicalUrl = RedirectResolver.stripTrackingParams(resolvedUrl)
+
+                val encodedUrl = URLEncoder.encode(cleanCanonicalUrl, "UTF-8")
                 val oEmbedUrl = "https://www.tiktok.com/oembed?url=$encodedUrl"
                 val oEmbedReq = Request.Builder()
                     .url(oEmbedUrl)
                     .header("Accept", "application/json")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
                     .get()
                     .build()
 
@@ -46,9 +58,8 @@ class TikTokAnalyzer(
                     }
                 }.getOrNull()
 
-                // Inspect public page OpenGraph metadata for any exposed HTTPS media stream or cover
                 val pageReq = Request.Builder()
-                    .url(normalizedUrl)
+                    .url(cleanCanonicalUrl)
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
                     .header("Accept", "text/html,application/xhtml+xml")
                     .get()
@@ -57,7 +68,7 @@ class TikTokAnalyzer(
                 val og = runCatching {
                     okHttpClient.newCall(pageReq).execute().use { resp ->
                         if (!resp.isSuccessful) null
-                        else HtmlMetadataParser.parseOpenGraph(resp.body?.string().orEmpty().take(250_000))
+                        else HtmlMetadataParser.parseOpenGraph(resp.body?.string().orEmpty().take(300_000))
                     }
                 }.getOrNull()
 
@@ -83,11 +94,22 @@ class TikTokAnalyzer(
                     )
                 }
 
+                og?.audio?.firstOrNull()?.let { audioUrl ->
+                    options += DownloadOption(
+                        id = "tt_audio_direct",
+                        label = "Unduh Audio (MP3)",
+                        mediaType = MediaType.AUDIO,
+                        qualityLabel = "Original Audio",
+                        formatExt = "mp3",
+                        downloadUrl = audioUrl
+                    )
+                }
+
                 val thumbUrl = oEmbed?.thumbnailUrl ?: og?.images?.firstOrNull()
                 if (!thumbUrl.isNullOrBlank()) {
                     options += DownloadOption(
                         id = "tt_cover_photo",
-                        label = if (videoStreamUrl == null) "Unduh Cover/Thumbnail (JPG)" else "Unduh Cover (JPG)",
+                        label = if (videoStreamUrl == null) "Unduh Cover / Foto (JPG)" else "Unduh Cover (JPG)",
                         mediaType = MediaType.PHOTO,
                         qualityLabel = "Cover",
                         formatExt = "jpg",
@@ -100,13 +122,9 @@ class TikTokAnalyzer(
                     ?: og?.title?.take(80)
                     ?: "TikTok Post"
 
-                if (oEmbed == null && og == null) {
-                    throw IllegalStateException("Tidak dapat mengambil metadata publik dari tautan TikTok ini")
-                }
-
                 MediaPreview(
                     sourceUrl = normalizedUrl,
-                    normalizedUrl = normalizedUrl,
+                    normalizedUrl = cleanCanonicalUrl,
                     platform = Platform.TIKTOK,
                     title = title,
                     creator = oEmbed?.authorName ?: og?.siteName,
@@ -117,10 +135,10 @@ class TikTokAnalyzer(
                     statusNotice = if (videoStreamUrl != null) {
                         "Stream video publik dan cover tersedia untuk diunduh (tanpa mengubah watermark sumber)."
                     } else {
-                        "TikTok tidak mengekspos stream video mentah pada endpoint publik tanpa otorisasi. Anda dapat mengunduh cover/thumbnail JPG, menyalin caption, atau membuka di aplikasi resmi TikTok."
+                        "TikTok Official oEmbed hanya menyediakan metadata, caption, dan cover thumbnail tanpa stream video/MP3 mentah. Gunakan opsi Unduh Cover, Salin Deskripsi, atau Buka di TikTok."
                     },
-                    openInAppUrl = normalizedUrl,
-                    apiSourceLabel = "TikTok Official oEmbed"
+                    openInAppUrl = cleanCanonicalUrl,
+                    apiSourceLabel = if (oEmbed != null) "TikTok Official oEmbed" else "TikTok Web Metadata"
                 )
             }
         }
